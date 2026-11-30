@@ -10,7 +10,7 @@ import { note } from "./progress.ts";
 import { problemFromBlogs } from "./source.ts";
 
 export type Route = "image" | "paste" | "named" | "find";
-export type IntakeLang = "python" | "javascript" | "cpp" | "csharp";
+export type IntakeLang = "python" | "javascript" | "cpp" | "java" | "csharp";
 export type Intake = { route: Route; say: string; kind: "full" | "blank"; lang?: IntakeLang; from?: string; lesson?: string; assumed?: string[]; candidates?: Found[];
   /** 이름으로 가리킨 문제를 문제 사이트 · 블로그 어디서도 못 찾았을 때 그 말(화면이 다른 선택지를 함께 보인다, 11/18). */ missed?: string };
 
@@ -31,12 +31,12 @@ export const INTAKE_SYSTEM = `너는 알고리즘 공부 앱의 "문제 받기" 
 
 ## 모든 길에 공통
 - kind: 글에 "빈칸"이라는 말이 있으면 "blank", 아니면 "full".
-- lang: 글에 언어 이름이 있으면 python · javascript · cpp · csharp 중 하나(파이썬 → python, 자바스크립트 · JS → javascript, C++ → cpp, C# → csharp). 없으면 "".
+- lang: 글에 언어 이름이 있으면 python · javascript · cpp · java · csharp 중 하나(파이썬 → python, 자바스크립트 · JS → javascript, C++ → cpp, 자바 · Java → java, C# → csharp). 없으면 "".
 - say: 학습자에게 보여 줄 한 줄(해요체, 쉬운 말): 무엇을 할지. 예: "백준 7785번 '회사에 있는 사람'을 가져올게요." / "캡처에서 문제를 읽었어요. 안 보인 조건 2개는 채워 넣었어요." / "붙여 넣은 글로 문제를 만들게요." / "BFS 연습 문제를 찾아 왔어요."
 - 쓰지 않는 칸은 빈 값("" 또는 []).`;
 
 const found = S.obj({ title: S.str, number: S.str, url: S.str, site: S.str, why: S.str, level: S.str, pattern: S.str });
-export const INTAKE_SCHEMA = S.obj({ route: S.oneOf("image", "paste", "named", "find"), say: S.str, kind: S.oneOf("full", "blank"), lang: S.oneOf("", "python", "javascript", "cpp", "csharp"),
+export const INTAKE_SCHEMA = S.obj({ route: S.oneOf("image", "paste", "named", "find"), say: S.str, kind: S.oneOf("full", "blank"), lang: S.oneOf("", "python", "javascript", "cpp", "java", "csharp"),
   from: S.str, lesson: S.str, assumed: S.arr(S.str), candidates: S.arr(found) });
 type Reply = { route: Route; say: string; kind: "full" | "blank"; lang: "" | IntakeLang; from: string; lesson: string; assumed: string[]; candidates: Found[] };
 

@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { call, errorText, later } from "./api";
 
-type Lang = "python" | "javascript" | "cpp" | "csharp";
+type Lang = "python" | "javascript" | "cpp" | "java" | "csharp";
 export type Lab = { train: boolean; watch: boolean };
 export function useLab() {
   const [lab, setLab] = useState<Lab>({ train: false, watch: false });

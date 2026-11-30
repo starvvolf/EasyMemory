@@ -21,7 +21,7 @@ const dir = () => path.join(process.env.STUDY_FORGE_DATA_DIR?.trim() || path.joi
 const file = () => path.join(dir(), "skeletons.json");
 async function readSkeletons(): Promise<Record<string, Skeleton>> { try { return JSON.parse(await readFile(file(), "utf8")) as Record<string, Skeleton>; } catch { return {}; } }
 
-const COMMENT: Record<Lang, string> = { python: "#", javascript: "//", cpp: "//", csharp: "//" };
+const COMMENT: Record<Lang, string> = { python: "#", javascript: "//", cpp: "//", java: "//", csharp: "//" };
 /** 화면에 보내는 뼈대: 비운 줄 자리에 "여기를 채워요" 주석(들여쓰기는 그대로). */
 export function skeletonText(s: Pick<Skeleton, "full" | "blanks" | "lang">) {
   const hints = new Map(s.blanks.map((b) => [b.line, b.hint]));

@@ -1112,3 +1112,13 @@ html:has(.dejipgi){scrollbar-gutter:stable} /* 14번: 짧은 화면(오늘)과 �
 .rvp-x{position:absolute;top:6px;right:8px;border:0;background:none;color:var(--muted);font-size:18px;cursor:pointer;z-index:1}
 /* 오늘 다시 볼 것 · 오늘 이것부터 (11/13) */
 
+/* 11/30 셋 다 풀어 보기 · 튜터 방식 · 상황 재현을 맨 아래 한 줄로 */
+.dejipgi .cs-scene{grid-column:1/-1}
+.dejipgi .cs-langs{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
+.dejipgi .cs-langs .chip-btn{padding:3px 10px;font-size:12px}
+.dejipgi .cs-langs .chip-btn.solved:not([aria-pressed="true"]){border-color:#3a9a5b;color:#2f7d4a}
+.dejipgi .cs-also{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:8px 10px;margin:0 0 6px;border-radius:8px;background:color-mix(in srgb,#3a9a5b 10%,var(--surface));border:1px solid color-mix(in srgb,#3a9a5b 35%,var(--line))}
+.dejipgi .cs-tutor-set{margin:6px 0;border:1px solid var(--line);border-radius:8px;padding:6px 10px}
+.dejipgi .cs-tutor-set summary{cursor:pointer}
+.dejipgi .cs-tutor-modes{display:grid;gap:4px;margin:8px 0}
+.dejipgi .cs-tutor-set textarea{width:100%}

@@ -14,7 +14,7 @@ import MemoToast, { memo, sheetLine, type SheetLite } from "./MemoToast";
 import { LevelBox, LevelChip, NeedsPanel, type Level, type Needs, type SelfLevel } from "./CodeGrade";
 import { COACH_ASKS, ModeSwitch, STEP_LABEL, TrainPanel, useLab, useTrain, useWatch, WatchStrip } from "./CodeTrain";
 
-type Lang = "python" | "javascript" | "cpp" | "csharp";
+type Lang = "python" | "javascript" | "cpp" | "java" | "csharp";
 type LangInfo = { lang: Lang; label: string; ready: boolean; version: string; help: string };
 type ProblemLite = { id: string; title: string; kind: "full" | "blank"; knowledge: string[]; folder: string; source: string; status: "new" | "tried" | "wrong" | "solved"; tries: number; lastAt: string; createdAt: string; preparing?: boolean;
   level?: { self: SelfLevel; known?: { site: string; rating: string } } };
@@ -34,6 +34,16 @@ type Msg = { who: "me" | "ai"; text: string; tag?: string; step?: string; /** �
 const VERDICT: Record<string, [string, string]> = { AC: ["맞았습니다", "good"], WA: ["틀렸습니다", "bad"], TLE: ["시간 초과", "help"], MLE: ["메모리 초과", "help"], RE: ["런타임 에러", "bad"], CE: ["컴파일 에러", "bad"], MISSING: ["실행기 없음", "help"] };
 const STATUS: Record<ProblemLite["status"], [string, string]> = { new: ["새 문제", ""], tried: ["풀어 봄", "help"], wrong: ["틀림", "bad"], solved: ["맞음", "good"] };
 const storedLang = (): Lang => { try { return (localStorage.getItem("code:lang") as Lang) || "python"; } catch { return "python"; } };
+/** 튜터 방식(11/30 사용자): 소크라테스(답 안 줌) · 상황에 맞게(먼저 말하진 않지만 달라면 줌) · 바로 알려 줌. 직접 적은 말도 함께. */
+type TutorMode = "socratic" | "flexible" | "direct";
+const TUTOR_MODE_LABEL: Record<TutorMode, [string, string]> = {
+  socratic: ["소크라테스", "답을 절대 알려 주지 않고 질문으로만 이끌어요."],
+  flexible: ["상황에 맞게", "먼저 답을 말하진 않지만, 달라고 하면 언제든 알려 줘요."],
+  direct: ["바로 알려 줌", "묻는 대로 바로 답과 코드를 줘요."],
+};
+const stored = (key: string, fallback: string) => { try { return localStorage.getItem(key) ?? fallback; } catch { return fallback; } };
+/** 셋 다 풀어 보기(11/30 사용자 "C++, 자바, 파이썬 동시에"): 맞힌 뒤에도 그 자리에서 다른 언어로 이어 푼다. */
+const MAIN_LANGS: Lang[] = ["python", "cpp", "java"];
 
 export default function CodeStudy({ openId }: { openId?: string }) {
   const [list, setList] = useState<ProblemLite[]>([]);
@@ -97,7 +107,7 @@ export default function CodeStudy({ openId }: { openId?: string }) {
 }
 
 type Cal = { speed: number; at: string; via: string; base: Partial<Record<Lang, { cpuMs: number; peakKb: number }>>; ratios: Record<string, number> };
-const LANG_SHORT: Record<Lang, string> = { python: "Python", javascript: "JS", cpp: "C++", csharp: "C#" };
+const LANG_SHORT: Record<Lang, string> = { python: "Python", javascript: "JS", cpp: "C++", java: "Java", csharp: "C#" };
 /** 채점 보정: this PC's speed against the reference PC and each language's empty-program cost, taken off every run. */
 function Calibrated() {
   const [cal, setCal] = useState<Cal | null | undefined>(undefined);
@@ -357,6 +367,11 @@ function Solve({ id, langs, onBack }: { id: string; langs: LangInfo[]; onBack: (
   const [custom, setCustom] = useState<{ open: boolean; input: string; out: string }>({ open: false, input: "", out: "" });
   const [running, setRunning] = useState("");
   const [reviewPid, setReviewPid] = useState(""); // 맞힌 뒤 리뷰 진행 카드(11/12)
+  const [justSolved, setJustSolved] = useState<Lang | null>(null);
+  const [tutorMode, setTutorModeState] = useState<TutorMode>(() => { const m = stored("code:tutorMode", "flexible"); return m in TUTOR_MODE_LABEL ? m as TutorMode : "flexible"; });
+  const [tutorCustom, setTutorCustomState] = useState(() => stored("code:tutorCustom", ""));
+  const setTutorMode = (m: TutorMode) => { setTutorModeState(m); try { localStorage.setItem("code:tutorMode", m); } catch { /* storage off */ } };
+  const setTutorCustom = (t: string) => { setTutorCustomState(t); try { localStorage.setItem("code:tutorCustom", t); } catch { /* storage off */ } };
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [hints, setHints] = useState(0);
   // 도움 네 칸(11/11): 작은 도움부터 차례로. 재료(교육용 문제 모델)가 있는 문제에서만 나온다. 연 칸은 서버가 튜터 기록에 남긴다.
@@ -523,6 +538,7 @@ function Solve({ id, langs, onBack }: { id: string; langs: LangInfo[]; onBack: (
   const judge = async (mode: "example" | "submit") => {
     touched.current = true;
     setRunning(mode); setError("");
+    const solvedBefore = subs.some((x) => x.mode === "submit" && x.verdict === "AC");
     try {
       const r = await call<Judged>(`/api/code/problem/${id}/submit`, { lang, code: now(), mode, hints, ...(watch.advice ? { advice: watch.advice } : {}) });
       setResult({ ...r, mode });
@@ -530,10 +546,14 @@ function Solve({ id, langs, onBack }: { id: string; langs: LangInfo[]; onBack: (
       if (mode === "submit") {
         setSubs((await call<{ submissions: SubLite[] }>(`/api/code/problem/${id}`)).submissions);
         if (r.verdict === "AC" && (training || watch.advice)) { setMsgs((m) => [...m, { step: stepNow, who: "ai", tag: "채점", text: training ? "맞았습니다! 훈련 모드로 푼 문제는 기록에 '훈련 모드로 통과'로 남아요. 왼쪽 7단계 복기에서 배운 것을 남기고, 며칠 뒤 기본 모드로 혼자 풀면 '앎'이 돼요." : `맞았습니다! 지켜보기 조언을 ${watch.advice}번 받고 풀었어요. 며칠 뒤 혼자 다시 풀면 '앎'이 돼요.` }]); setHints(0); watch.resetAdvice(); }
+        else if (r.verdict === "AC" && solvedBefore) { setMsgs((m) => [...m, { step: stepNow, who: "ai", tag: "채점", text: `${LANG_SHORT[lang]}로도 맞았습니다!` }]); setHints(0); }
         else if (r.verdict === "AC") { setMsgs((m) => [...m, { step: stepNow, who: "ai", tag: "채점", text: hints ? `맞았습니다! 힌트 ${hints}번을 받고 풀었어요. 며칠 뒤 힌트 없이 다시 풀어 보면 기억이 '앎'이 돼요.` : "맞았습니다! 힌트 없이 풀어서 이 문제의 기억이 '앎'이 됐어요." }]); setHints(0); }
         window.dispatchEvent(new Event("recaller:knowledge-changed-sidebar"));
         // 맞았으면 이 풀이를 문제 한 장으로(11/11): 서버가 정리하는 동안 미니 탭, 끝나면 한 줄.
-        if (r.verdict === "AC") {
+        if (r.verdict === "AC") setJustSolved(lang);
+        // 다른 언어로 또 맞힘: 정리(문제 한 장 · 리뷰 · 상황 재현)는 처음 맞혔을 때 한 번만 — AI를 다시 쓰지 않는다.
+        if (r.verdict === "AC" && solvedBefore) { touched.current = false; }
+        else if (r.verdict === "AC") {
           touched.current = false;
           memo({ state: "saving", text: "이 문제를 기억에 정리하는 중이에요" });
           // 문제 한 장이 써지면 리뷰(총정리)가 뒤에서 만들어진다(11/12): 그 진행을 카드로 보여 주고, 다 되면 "리뷰 보기".
@@ -623,7 +643,8 @@ function Solve({ id, langs, onBack }: { id: string; langs: LangInfo[]; onBack: (
     // 이 문제에서 나눈 대화를 같이 보낸다(앞에서부터 그대로 → 서버에서 프롬프트 캐시를 탄다). 오래된 것부터 잘리지 않게 최근 8개.
     const history: Array<{ q: string; a: string }> = [];
     for (let i = 0; i + 1 < msgs.length; i++) if (msgs[i].who === "me" && msgs[i + 1].who === "ai" && !msgs[i].tag && !msgs[i + 1].live && !msgs[i + 1].tag) history.push({ q: msgs[i].text.slice(0, 2000), a: msgs[i + 1].text.slice(0, 4000) });
-    void streamAsk(q, { problemId: id, lang, code: now(), selection: sel.trim() ? sel : now().slice(0, 6000), question: q, history: history.slice(-200), ...(last ? { last } : {}) });
+    void streamAsk(q, { problemId: id, lang, code: now(), selection: sel.trim() ? sel : now().slice(0, 6000), question: q, history: history.slice(-200), ...(last ? { last } : {}),
+      mode: tutorMode, ...(tutorCustom.trim() ? { custom: tutorCustom.trim().slice(0, 600) } : {}) });
   };
   const openSubmission = async (sid: string) => {
     try { const { submission } = await call<{ submission: { code: string; lang: Lang } }>(`/api/code/problem/${id}/submission/${sid}`); setLang(submission.lang); setCode(submission.code); } catch (e) { setError(errorText(e)); }
@@ -636,8 +657,6 @@ function Solve({ id, langs, onBack }: { id: string; langs: LangInfo[]; onBack: (
     <div className="cs-solve" ref={solveRef}>
       {reviewPid === id ? <ReviewAfterSolve pid={id} number={/(\d{3,6})/.exec(problem.title)?.[1]} onClose={() => setReviewPid("")}
         onOpen={(key) => { setReviewPid(""); handoff.libraryKey = key; go("knowledge"); setTimeout(() => window.dispatchEvent(new CustomEvent("recaller:library-open", { detail: { key } })), 80); }} /> : null}
-      {/* [경계] A 3번 판(11/15): 맞힌 뒤 총정리와 함께 상황 재현 — 이 풀이에서 놓친 생각을 뽑아 바로 확인(사용자 11/15 "원래 둘 다 나왔었잖아" → 둘 다) */}
-      {reviewPid === id ? <div className="cs-scene"><GapList problemId={id} auto /></div> : null}
       <section className="cs-statement panel">
         {/* 11/13 [경계] A: 안쪽 "← 문제 목록"은 PS 튜터 첫 화면(옛 추천 · 옛 문제)으로 가서 헷갈렸다 — 위의 "← 알고리즘 목록" 하나만 둔다 */}
         {lab.train ? <ModeSwitch mode={training ? "train" : "base"} onMode={(m) => void train.setMode(m)} /> : null}
@@ -674,6 +693,15 @@ function Solve({ id, langs, onBack }: { id: string; langs: LangInfo[]; onBack: (
           <button className="btn small" disabled={Boolean(running) || !info?.ready} onClick={() => void judge("example")}>{running === "example" ? "도는 중…" : "예제 실행"}</button>
           <button className="btn primary small" disabled={Boolean(running) || !info?.ready || Boolean(problem.preparing)} title={problem.preparing ? "숨은 테스트를 만드는 중이에요" : undefined} onClick={() => void judge("submit")}>{running === "submit" ? "채점 중…" : problem.preparing && !problem.preparing.error ? "테스트 준비 중…" : "제출"}</button>
         </div>
+        <LangStrip langs={langs} lang={lang} subs={subs} onPick={switchLang} />
+        {justSolved === lang && MAIN_LANGS.some((l) => l !== lang && !subs.some((x) => x.lang === l && x.mode === "submit" && x.verdict === "AC")) ? (
+          <div className="cs-also small">맞았어요! 정리는 뒤에서 해요. 같은 문제를 다른 언어로도 풀어 볼까요?
+            {MAIN_LANGS.filter((l) => l !== lang && !subs.some((x) => x.lang === l && x.mode === "submit" && x.verdict === "AC")).map((l) => {
+              const ok = langs.find((x) => x.lang === l)?.ready;
+              return <button key={l} className="btn small" disabled={!ok} title={ok ? undefined : "이 PC에 실행기가 없어요"} onClick={() => { setJustSolved(null); switchLang(l); }}>{LANG_SHORT[l]}로 풀기</button>;
+            })}
+            <button className="linkish small" onClick={() => setJustSolved(null)}>괜찮아요</button>
+          </div>) : null}
         {info && !info.ready ? <p className="ws-err">{info.label} 실행기가 없어요. {info.help}</p> : null}
         {lab.watch ? <WatchStrip watch={watch} onHint={() => hint(1)} /> : null}
         <CodeEditor value={code} lang={lang} onChange={onCode} handle={(h) => { editor.current = h; }} />
@@ -720,12 +748,15 @@ function Solve({ id, langs, onBack }: { id: string; langs: LangInfo[]; onBack: (
         {coaching ? <div className="cs-hints">
           {COACH_ASKS.map((q) => <button key={q} className="btn ghost small" disabled={asking} onClick={() => coach(q)}>{q}</button>)}
         </div> : null}
+        {coaching ? null : <TutorSetting mode={tutorMode} custom={tutorCustom} onMode={setTutorMode} onCustom={setTutorCustom} />}
         <form className="cs-ask" onSubmit={(e) => { e.preventDefault(); ask(); }}>
           <textarea className="ws-input" rows={2} value={question} onChange={(e) => setQuestion(e.target.value)} placeholder={coaching ? "지금 단계에 대해 질문" : "질문 (드래그한 코드가 있으면 그 부분에 대해)"}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); ask(); } }} />
           <button className="btn primary small" disabled={asking || !question.trim()}>묻기</button>
         </form>
       </aside>
+      {/* [경계] A 3번 판(11/15): 맞힌 뒤 총정리와 함께 상황 재현. 11/30: 문제 · 코드 칸을 밀어내지 않게 맨 아래 한 줄 전체로(맞힌 뒤에도 그 자리에서 다른 언어로 이어 풀게). */}
+      {reviewPid === id ? <div className="cs-scene"><GapList problemId={id} auto /></div> : null}
       {/* 도움 칸이 있는 문제는 필요한 능력이 AI 튜터 3번 장으로 들어간다(11/11 사용자). */}
       {!help && (grade.needs || problem.knowledge.length) ? <section className="cs-needs panel" aria-label="이 문제에 필요한 능력">
         {grade.needs ? <NeedsPanel needs={grade.needs} /> : null}
@@ -828,4 +859,30 @@ function HelpDeck({ help, deck, onOpen, onRefill, before, onUndo, needs }: { hel
       )}
     </div>
   );
+}
+
+/** 언어마다 맞혔는지(11/30): Python · C++ · Java는 늘 보이고, 다른 언어는 제출한 적이 있으면. 누르면 그 언어로 바꾼다. */
+function LangStrip({ langs, lang, subs, onPick }: { langs: LangInfo[]; lang: Lang; subs: SubLite[]; onPick: (l: Lang) => void }) {
+  const solved = (l: Lang) => subs.some((x) => x.lang === l && x.mode === "submit" && x.verdict === "AC");
+  const tried = (l: Lang) => subs.some((x) => x.lang === l && x.mode === "submit");
+  const shown = langs.filter((l) => MAIN_LANGS.includes(l.lang) || tried(l.lang));
+  return <div className="cs-langs" role="group" aria-label="언어별로 푼 것">
+    {shown.map((l) => <button key={l.lang} className={`chip-btn${solved(l.lang) ? " solved" : ""}`} aria-pressed={l.lang === lang} disabled={!l.ready}
+      title={l.ready ? (solved(l.lang) ? `${l.label}로 맞혔어요` : tried(l.lang) ? `${l.label}로 아직 못 맞혔어요` : `${l.label}로 아직 안 풀었어요`) : l.help}
+      onClick={() => { if (l.lang !== lang) onPick(l.lang); }}>{solved(l.lang) ? "✓ " : ""}{LANG_SHORT[l.lang]}{l.ready ? "" : " (설치 안 됨)"}</button>)}
+  </div>;
+}
+/** 튜터 방식(11/30): 고르기 셋 + 직접 적기. 이 PC(브라우저)에 저장되고, 다음 질문부터 적용된다. */
+function TutorSetting({ mode, custom, onMode, onCustom }: { mode: TutorMode; custom: string; onMode: (m: TutorMode) => void; onCustom: (t: string) => void }) {
+  return <details className="cs-tutor-set">
+    <summary className="small">튜터 방식: <b>{TUTOR_MODE_LABEL[mode][0]}</b>{custom.trim() ? " + 내 설정" : ""}</summary>
+    <div className="cs-tutor-modes" role="radiogroup" aria-label="튜터 방식">
+      {(Object.keys(TUTOR_MODE_LABEL) as TutorMode[]).map((m) => <label key={m} className="small">
+        <input type="radio" name="tutor-mode" checked={mode === m} onChange={() => onMode(m)} /> <b>{TUTOR_MODE_LABEL[m][0]}</b> <span className="muted">{TUTOR_MODE_LABEL[m][1]}</span>
+      </label>)}
+    </div>
+    <textarea className="ws-input small" rows={2} maxLength={600} value={custom} onChange={(e) => onCustom(e.target.value)}
+      placeholder="직접 적기 (선택): 예) 답은 C++로, 반말로 짧게, 시간 복잡도는 꼭 같이 말해 줘" />
+    <p className="small muted">다음 질문부터 적용돼요.</p>
+  </details>;
 }

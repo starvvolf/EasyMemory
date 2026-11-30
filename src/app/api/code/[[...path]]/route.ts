@@ -14,7 +14,7 @@ import { REVIEW_PRESETS } from "@/lib/code/tutor/review-presets";
 import { isLocalExperimentRequest } from "@/lib/local-experiment-mode";
 import { keepTalk } from "@/lib/code/tutor/talk";
 import { checkUnderstand, COMPLEXITIES, complexityVerdict, psLab, quickCheck, readTrain, saveStep, setMode, sizeOf, STEPS, tryInputs } from "@/lib/code/train";
-import { counterexample, explainCode, explainError, hint, makeProblem, reviewApproach, solveCheck, trainAsk, trainCheck, trainReview, watchAdvice } from "@/lib/assist/code-ai";
+import { TUTOR_MODES, counterexample, explainCode, explainError, hint, makeProblem, reviewApproach, solveCheck, trainAsk, trainCheck, trainReview, watchAdvice } from "@/lib/assist/code-ai";
 import { chapters as bakingdogChapters, fillProblem } from "@/lib/code/bakingdog";
 import { problemFromBlogs, resolveSource, UnreadableSource, type Resolved } from "@/lib/code/source";
 import { withTrace } from "@/lib/ai/trace";
@@ -103,7 +103,8 @@ async function inner(request: Request, context: RouteContext) {
     if (p[0] === "explain" && m === "POST") {
       const b = await body(z.object({ problemId: pid.optional(), lang, code, selection: z.string().min(1).max(8000), question: z.string().max(2000).optional(),
         history: z.array(z.object({ q: z.string().max(2000), a: z.string().max(4000) })).max(200).optional(),
-        /** 마지막 채점 결과(11/11): 튜터가 "왜 틀렸어요?"에 답할 수 있게 */ last: last.optional() }));
+        /** 마지막 채점 결과(11/11): 튜터가 "왜 틀렸어요?"에 답할 수 있게 */ last: last.optional(),
+        /** 튜터 방식(11/30): 학습자가 고른 것 · 직접 적은 것 */ mode: z.enum(TUTOR_MODES).optional(), custom: z.string().max(600).optional() }));
       await recordAsked(b.problemId, b.question || `코드 드래그해서 물어봄: ${b.selection.split("\n")[0].slice(0, 60)}`);
       // 대화 장부(11/11): 물은 말·답 원문 그대로(talk.ts). 질문 없이 드래그만 했으면 무엇을 했는지로.
       const talk = (a: string) => { if (b.problemId) keepTalk({ problemId: b.problemId, kind: "질문", q: b.question || "드래그한 코드 설명해 줘", a, selection: b.selection, code: b.code, ...(b.last?.verdict ? { verdict: b.last.verdict } : {}) }); };

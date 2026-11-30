@@ -52,6 +52,7 @@ const EMPTY: Record<Lang, string> = {
   python: "import sys\nsys.stdin.read()\n",
   javascript: "require('fs').readFileSync(0);\n",
   cpp: "#include <cstdio>\nint main() { int c; while ((c = getchar()) != EOF) {} }\n",
+  java: "public class Main { public static void main(String[] a) throws Exception { System.in.readAllBytes(); } }\n",
   csharp: "class P { static void Main() { System.Console.In.ReadToEnd(); } }\n",
 };
 

@@ -14,7 +14,7 @@ export type PracticeGapItem = {
   recheck: boolean; status: string; at: string; enriched: boolean;
 };
 export const practiceGapId = (runId: string, ledgerId: string) => `gap_${createHash("sha1").update(`practice:${runId}:${ledgerId}`).digest("hex").slice(0, 12)}`;
-const LANGS = ["python", "javascript", "cpp", "csharp"];
+const LANGS = ["python", "javascript", "cpp", "java", "csharp"];
 
 export function toGap(x: PracticeGapItem, now = Date.now()): Gap {
   const kind: GapKind = (GAP_KINDS as readonly string[]).includes(x.kind) ? x.kind as GapKind : "알고리즘 원리";

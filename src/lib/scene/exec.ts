@@ -3,7 +3,7 @@ import { judge, normalizeOutput, type Lang } from "../code/run.ts";
 import type { Scene } from "./types.ts";
 
 export type RunOut = { ok: true; out: string } | { ok: false; error: string; kind: "CE" | "RE" | "TLE" | "MISSING" };
-const LANGS: Lang[] = ["python", "javascript", "cpp", "csharp"];
+const LANGS: Lang[] = ["python", "javascript", "cpp", "java", "csharp"];
 export const langOf = (lang: string): Lang => (LANGS as string[]).includes(lang) ? lang as Lang : "python";
 
 /** 빈칸 답: 한 줄에 하나(빈칸이 셋이면 세 줄) */

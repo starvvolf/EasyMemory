@@ -126,7 +126,7 @@ export function checkModel(raw: Raw, ctx: { target: Target; statementText: strin
   };
 }
 
-const LANG_OF: Record<string, Lang> = { cpp: "cpp", cc: "cpp", py: "python", js: "javascript", cs: "csharp" };
+const LANG_OF: Record<string, Lang> = { cpp: "cpp", cc: "cpp", py: "python", js: "javascript", cs: "csharp", java: "java" };
 type Deps = { fetcher: Fetcher; run: typeof runOnce };
 
 /** One problem's model: AI 1번. Refuses (throws) when the archived original cannot be read. */
@@ -249,7 +249,7 @@ export async function modelForProblem(problem: { id: string; title: string; stat
   const job = (async () => {
     const have = (await readModels())[number];
     if (have) return have;
-    const lang = problem.reference && (["javascript", "python", "cpp", "csharp"] as const).includes(problem.reference.lang as Lang) ? problem.reference.lang as Lang : undefined;
+    const lang = problem.reference && (["javascript", "python", "cpp", "java", "csharp"] as const).includes(problem.reference.lang as Lang) ? problem.reference.lang as Lang : undefined;
     const title = problem.title.replace(/^BOJ\s*\d+번?:?\s*/, "");
     return modelFrom({ number, title, chapter: "", chapterTitle: "", role: "basic", solution: "", problemId: problem.id, verified: true },
       { title, url: problem.source?.url ?? `https://www.acmicpc.net/problem/${number}`, statement: problem.statement, inputText: problem.inputText, outputText: problem.outputText, examples: problem.examples },

@@ -58,6 +58,7 @@ export const STARTERS: Record<Lang, string> = {
   python: "import sys\ninput = sys.stdin.readline\n\n# 여기에 풀이를 써요\n",
   javascript: "const input = require(\"fs\").readFileSync(0, \"utf8\").trim().split(/\\s+/);\nlet p = 0;\nconst next = () => input[p++];\n\n// 여기에 풀이를 써요\n",
   cpp: "#include <bits/stdc++.h>\nusing namespace std;\n\nint main() {\n    ios::sync_with_stdio(false);\n    cin.tie(nullptr);\n\n    // 여기에 풀이를 써요\n\n    return 0;\n}\n",
+  java: "import java.io.*;\nimport java.util.*;\n\npublic class Main {\n    public static void main(String[] args) throws IOException {\n        BufferedReader br = new BufferedReader(new InputStreamReader(System.in));\n        StringTokenizer st = new StringTokenizer(br.readLine());\n\n        // 여기에 풀이를 써요\n    }\n}\n",
   csharp: "using System;\nusing System.IO;\nusing System.Text;\n\nclass Program {\n    static void Main() {\n        string[] input = Console.In.ReadToEnd().Split((char[])null, StringSplitOptions.RemoveEmptyEntries);\n        int p = 0;\n        // 여기에 풀이를 써요\n    }\n}\n",
 };
 export const BLANK = "____";

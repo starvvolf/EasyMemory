@@ -4,7 +4,7 @@
 // and the server only answers loopback requests (local experiment mode).
 import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { access, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { compareOutput, normalizeOutput } from "./compare.mjs";
@@ -12,10 +12,11 @@ import { runJudgeOutputs } from "./testgen/index.ts";
 
 export { normalizeOutput };
 
-export const LANGS = ["python", "javascript", "cpp", "csharp"] as const;
+export const LANGS = ["python", "cpp", "java", "javascript", "csharp"] as const;
 export type Lang = (typeof LANGS)[number];
-export const LANG_LABEL: Record<Lang, string> = { python: "Python", javascript: "JavaScript", cpp: "C++", csharp: "C#" };
-const SOURCE: Record<Lang, string> = { python: "main.py", javascript: "main.js", cpp: "main.cpp", csharp: "Main.cs" };
+export const LANG_LABEL: Record<Lang, string> = { python: "Python", cpp: "C++", java: "Java", javascript: "JavaScript", csharp: "C#" };
+// Java (11/30 사용자 "C++, 자바, 파이썬 셋 다"): 백준처럼 public class Main.
+const SOURCE: Record<Lang, string> = { python: "main.py", cpp: "main.cpp", java: "Main.java", javascript: "main.js", csharp: "Main.cs" };
 const win = process.platform === "win32";
 
 /** CPU time (user + kernel, every process the program started) and peak committed memory, from the job object. */
@@ -111,7 +112,7 @@ async function probe(cmd: string, pre: string[] = [], versionArgs = ["--version"
 async function firstOf(candidates: Array<() => Promise<Tool | null>>) { for (const c of candidates) { const t = await c(); if (t) return t; } return null; }
 const winPaths = (...parts: string[][]) => parts.map((p) => path.join(...p));
 
-type Toolchain = { python: Tool | null; javascript: Tool | null; cpp: Tool | null; csharp: (Tool & { via: "csc" | "mcs" | "dotnet"; runner?: string }) | null };
+type Toolchain = { python: Tool | null; javascript: Tool | null; cpp: Tool | null; java: (Tool & { runner: string }) | null; csharp: (Tool & { via: "csc" | "mcs" | "dotnet"; runner?: string }) | null };
 const cache = globalThis as unknown as { __codeTools?: { at: number; tools: Promise<Toolchain> } };
 
 async function findTools(): Promise<Toolchain> {
@@ -138,6 +139,7 @@ async function findTools(): Promise<Toolchain> {
     ...gppPaths.map((p) => async () => (await exists(p)) ? probe(p) : null),
     () => probe("clang++"),
   ]);
+  const java = await findJava(env);
   const windir = env.WINDIR ?? env.windir ?? "C:\\Windows";
   const csc = win ? path.join(windir, "Microsoft.NET", "Framework64", "v4.0.30319", "csc.exe") : "";
   const csharp = await firstOf([
@@ -146,7 +148,31 @@ async function findTools(): Promise<Toolchain> {
     ...(csc ? [async () => { if (!(await exists(csc))) return null; const t = await probe(csc, [], ["/help"], /Compiler|컴파일러|C#/i); return t ? { ...t, via: "csc" as const } : null; }] : []),
     async () => { const t = await probe("mcs", [], ["--version"], /Mono|C#/i); if (!t) return null; const mono = await probe("mono"); return mono ? { ...t, via: "mcs" as const, runner: mono.cmd } : null; },
   ]) as Toolchain["csharp"];
-  return { python, javascript, cpp, csharp };
+  return { python, javascript, cpp, java, csharp };
+}
+/** javac + java from the same JDK: RECALLER_JAVAC, JAVA_HOME, PATH, then the usual Windows install folders. */
+async function findJava(env: NodeJS.ProcessEnv): Promise<Toolchain["java"]> {
+  const exe = win ? ".exe" : "";
+  const fromBin = async (bin: string) => {
+    const javac = path.join(bin, `javac${exe}`), java = path.join(bin, `java${exe}`);
+    if (!(await exists(javac)) || !(await exists(java))) return null;
+    const t = await probe(javac, [], ["-version"], /javac\s+\d/);
+    return t ? { ...t, runner: java } : null;
+  };
+  const roots = win ? [env.ProgramFiles ?? "C:\\Program Files", env["ProgramFiles(x86)"] ?? ""].filter(Boolean).flatMap((pf) =>
+    ["Java", "Eclipse Adoptium", "Microsoft", "Zulu", "Amazon Corretto", "BellSoft", "OpenJDK"].map((v) => path.join(pf, v))) : [];
+  const installed = async () => {
+    const bins: string[] = [];
+    for (const r of roots) { try { for (const d of (await readdir(r)).sort().reverse()) if (/jdk|zulu|corretto|openjdk/i.test(d)) bins.push(path.join(r, d, "bin")); } catch { /* none */ } }
+    for (const b of bins) { const t = await fromBin(b); if (t) return t; }
+    return null;
+  };
+  return firstOf([
+    ...(env.RECALLER_JAVAC ? [() => fromBin(path.dirname(env.RECALLER_JAVAC!))] : []),
+    ...(env.JAVA_HOME ? [() => fromBin(path.join(env.JAVA_HOME!, "bin"))] : []),
+    async () => { const t = await probe("javac", [], ["-version"], /javac\s+\d/); return t ? { ...t, runner: "java" } : null; },
+    installed,
+  ]) as Promise<Toolchain["java"]>;
 }
 export function tools(refresh = false) {
   if (refresh || !cache.__codeTools || Date.now() - cache.__codeTools.at > 5 * 60_000) cache.__codeTools = { at: Date.now(), tools: findTools() };
@@ -159,6 +185,7 @@ export async function languages() {
     python: "Python 3을 설치하고 PATH에 넣어 주세요 (python.org 설치 프로그램의 'Add to PATH').",
     javascript: "",
     cpp: "MinGW-w64(g++)를 설치하고 PATH에 넣어 주세요. 다른 위치라면 RECALLER_GPP에 g++ 경로를 적어요.",
+    java: "JDK(예: Eclipse Temurin 17)를 설치해 주세요. 다른 위치라면 RECALLER_JAVAC에 javac 경로를 적어요.",
     csharp: ".NET SDK를 설치하거나, Windows에 기본으로 있는 csc.exe를 써요. 다른 위치라면 RECALLER_CSC에 적어요.",
   };
   return LANGS.map((lang) => ({ lang, label: LANG_LABEL[lang], ready: Boolean(found[lang]), version: found[lang]?.version ?? "", help: found[lang] ? "" : help[lang] }));
@@ -168,7 +195,7 @@ export async function languages() {
 export type Prepared = { ok: true; cmd: string; args: string[]; env?: Record<string, string>; dir: string; compileMs: number } | { ok: false; error: string; kind: "compile" | "missing"; dir: string };
 const COMPILE_MS = 30_000;
 
-export async function prepare(lang: Lang, code: string): Promise<Prepared> {
+export async function prepare(lang: Lang, code: string, opts: { memoryLimitMb?: number } = {}): Promise<Prepared> {
   const dir = path.join(os.tmpdir(), "recaller-code", randomBytes(6).toString("hex"));
   await mkdir(dir, { recursive: true });
   const found = (await tools())[lang];
@@ -190,6 +217,14 @@ export async function prepare(lang: Lang, code: string): Promise<Prepared> {
     const error = await compile(found.cmd, [...found.pre, "-O2", "-std=gnu++17", ...(win ? ["-static", "-Wl,--stack,268435456"] : []), "-o", exe, SOURCE.cpp]);
     if (error) return { ok: false, kind: "compile", error, dir };
     return { ok: true, cmd: path.join(dir, exe), args: [], dir, compileMs: Date.now() - started };
+  }
+  if (lang === "java") {
+    const jv = found as NonNullable<Toolchain["java"]>;
+    const error = await compile(jv.cmd, ["-encoding", "UTF-8", "-J-Duser.language=en", SOURCE.java]);
+    if (error) return { ok: false, kind: "compile", error, dir };
+    // 힙은 처음부터 크게 잡지 않는다(작업 개체가 잡힌 메모리를 재서, 기본 초기 힙이면 빈 프로그램도 메모리 초과).
+    const heap = Math.max(64, opts.memoryLimitMb ?? 1024);
+    return { ok: true, cmd: jv.runner, args: ["-XX:+UseSerialGC", "-Xss256m", "-Xms16m", `-Xmx${heap}m`, "-Dfile.encoding=UTF-8", "-Dstdout.encoding=UTF-8", "-cp", ".", "Main"], dir, compileMs: Date.now() - started };
   }
   const cs = found as NonNullable<Toolchain["csharp"]>;
   if (cs.via === "csc") {
@@ -231,16 +266,19 @@ export type Calibration = { speed: number; base: Partial<Record<Lang, { cpuMs: n
  * (a program waiting for input uses no CPU) is a generous multiple of the time limit. With a calibration, the hard
  * limits handed to the job object are in this PC's raw terms (scaled by speed, plus the language's empty-program cost).
  */
+/** 보정에 Java가 없을 때(11/30 Java 추가 전에 잰 PC): JVM 빈 프로그램이 대략 쓰는 양. 보정을 다시 하면 잰 값을 쓴다. */
+const JAVA_BASE = { cpuMs: 250, peakKb: 60_000 };
+const baseOf = (lang?: Lang, cal?: Calibration) => (lang ? cal?.base[lang] ?? (lang === "java" ? JAVA_BASE : undefined) : undefined);
 export function limitsFor(timeLimitMs: number, memoryLimitMb: number, lang?: Lang, cal?: Calibration) {
   const timeBand = Math.max(300, Math.round(timeLimitMs * 0.3)), memBand = Math.max(16, Math.round(memoryLimitMb * 0.1));
-  const speed = cal?.speed ?? 1, base = lang ? cal?.base[lang] : undefined;
+  const speed = cal?.speed ?? 1, base = baseOf(lang, cal);
   const cpuMs = Math.round((timeLimitMs + timeBand) * speed + (base?.cpuMs ?? 0));
   const memMb = Math.round(memoryLimitMb + memBand + (base?.peakKb ?? 0) / 1024);
   return { cpuMs, memMb, wallMs: Math.max(cpuMs * 3, cpuMs + 3000) };
 }
 /** Raw job-object numbers → what the solution itself used, in reference-PC terms. */
 export function effectiveUsage(u: { cpuMs: number; peakKb: number }, lang: Lang, cal?: Calibration) {
-  const base = cal?.base[lang];
+  const base = baseOf(lang, cal);
   return { cpuMs: Math.max(0, Math.round((u.cpuMs - (base?.cpuMs ?? 0)) / (cal?.speed ?? 1))), peakKb: Math.max(0, u.peakKb - (base?.peakKb ?? 0)) };
 }
 export const DEFAULT_MEMORY_MB = 256;
@@ -252,7 +290,7 @@ const clipText = (text: string, n = 4000) => text.length > n ? `${text.slice(0, 
 
 export async function judge(lang: Lang, code: string, tests: TestCase[], options: { timeLimitMs?: number; memoryLimitMb?: number; stopAtFirstFail?: boolean; compare?: CompareHow; calibration?: Calibration } = {}): Promise<Judgement> {
   const started = Date.now();
-  const prepared = await prepare(lang, code);
+  const prepared = await prepare(lang, code, { memoryLimitMb: options.memoryLimitMb ?? DEFAULT_MEMORY_MB });
   try {
     if (!prepared.ok) return { verdict: prepared.kind === "missing" ? "MISSING" : "CE", passed: 0, total: tests.length, results: [], compile: clipText(prepared.error, 8000), ms: Date.now() - started };
     const results: TestResult[] = [];

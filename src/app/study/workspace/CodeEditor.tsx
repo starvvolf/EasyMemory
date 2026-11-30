@@ -26,7 +26,7 @@ function loadMonaco(): Promise<Monaco> {
   });
   return holder.__monaco;
 }
-const MONACO_LANG: Record<string, string> = { python: "python", javascript: "javascript", cpp: "cpp", csharp: "csharp" };
+const MONACO_LANG: Record<string, string> = { python: "python", javascript: "javascript", cpp: "cpp", java: "java", csharp: "csharp" };
 export type EditorHandle = { selection: () => string; value: () => string };
 
 export function CodeEditor({ value, lang, onChange, handle }: { value: string; lang: string; onChange: (v: string) => void; handle: (h: EditorHandle) => void }) {
